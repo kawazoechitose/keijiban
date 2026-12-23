@@ -225,5 +225,6 @@ body.admin-page { padding-bottom: 96px; }
 
 /* つながっている掲示物の強調（実験） */
 #board[data-hl="outline"] .post.linked { outline: 2px solid var(--white); outline-offset: 0; }
-#board[data-hl="dim"] .post:not(.linked) { opacity: 0.25; }
-#board[data-hl="dim"] .links:not(.group-line) { opacity: 0.25; }
+/* --dim-opacity：つながっていない掲示物の濃さ（board.js の「薄さ」のスライダーで変わる） */
+#board[data-hl="dim"] .post:not(.linked) { opacity: var(--dim-opacity, 0.25); }
+#board[data-hl="dim"] .links:not(.group-line) { opacity: var(--dim-opacity, 0.25); }

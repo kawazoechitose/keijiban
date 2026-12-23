@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>掲示板</title>
-  <link rel="stylesheet" href="style.css?v=20261224">
+  <link rel="stylesheet" href="style.css?v=20261224b">
 </head>
 <body class="board-page">
 
@@ -51,6 +51,9 @@
       <option value="front">前面に出す</option>
       <option value="dim">ほかを薄く</option>
     </select>
+    <label for="dim" id="dim-label" hidden>薄さ</label>
+    <input id="dim" type="range" min="0" max="100" step="1" value="75" hidden>
+    <output id="dim-out" hidden>75%</output>
     <button class="btn" id="relink" type="button">別のまとまりを表示</button>
   </div>
 
@@ -70,8 +73,8 @@
   <!-- Supabase の部品（読み込む順番：部品 → 設定 → 共通 → このページ）
        ?v=… は版の印。ファイルを更新したら数字を変えると、ブラウザが古いファイルを使わずに読み込み直す -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js"></script>
-  <script src="config.js?v=20261224"></script>
-  <script src="common.js?v=20261224"></script>
-  <script src="board.js?v=20261224"></script>
+  <script src="config.js?v=20261224b"></script>
+  <script src="common.js?v=20261224b"></script>
+  <script src="board.js?v=20261224b"></script>
 </body>
 </html>

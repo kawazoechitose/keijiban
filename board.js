@@ -354,7 +354,19 @@ loadPosts();
 showAdminLink();
 
 // 実験用の切り替え（管理者のスライダーの帯の中）
-$("hl").addEventListener("change", () => { HIGHLIGHT = $("hl").value; applyHighlight(); });
+$("hl").addEventListener("change", () => {
+  HIGHLIGHT = $("hl").value;
+  ["dim-label", "dim", "dim-out"].forEach((id) => { $(id).hidden = HIGHLIGHT !== "dim"; });   // 「ほかを薄く」のときだけ薄さを出す
+  applyHighlight();
+});
+// 薄さ：0% = 薄くしない、100% = 見えなくなる
+function applyDim() {
+  const v = Number($("dim").value);
+  $("dim-out").textContent = v + "%";
+  $("board").style.setProperty("--dim-opacity", String(1 - v / 100));
+}
+$("dim").addEventListener("input", applyDim);
+applyDim();
 $("relink").addEventListener("click", () => {
   $("board").querySelectorAll(".links").forEach((e) => e.remove());
   drawLinks(currentList());

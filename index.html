@@ -43,6 +43,15 @@
     <!-- 掲示物ごとにランダムな日数を足す（表示だけ。開き直すと元に戻る） -->
     <button class="btn" id="rand-fade" type="button">ランダムに褪せさせる</button>
     <button class="btn" id="rand-reset" type="button" hidden>ランダムをやめる</button>
+    <!-- 実験：つながっている掲示物の強調の仕方（表示だけ） -->
+    <label for="hl">つながりの強調</label>
+    <select id="hl">
+      <option value="none">なし</option>
+      <option value="outline">輪郭</option>
+      <option value="front">前面に出す</option>
+      <option value="dim">ほかを薄く</option>
+    </select>
+    <button class="btn" id="relink" type="button">別のまとまりを表示</button>
   </div>
 
   <!-- 掲示面。画面が狭いときは、掲示面を縮めずに横へスクロールして見る -->

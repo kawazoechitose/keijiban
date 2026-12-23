@@ -222,3 +222,8 @@ body {
 .link-bar .msg { margin: 0; }
 /* 画面下の帯に、ページの最後が隠れないようにする */
 body.admin-page { padding-bottom: 96px; }
+
+/* つながっている掲示物の強調（実験） */
+#board[data-hl="outline"] .post.linked { outline: 2px solid var(--white); outline-offset: 0; }
+#board[data-hl="dim"] .post:not(.linked) { opacity: 0.25; }
+#board[data-hl="dim"] .links:not(.group-line) { opacity: 0.25; }

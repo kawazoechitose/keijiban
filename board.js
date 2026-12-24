@@ -146,7 +146,25 @@ function kindsFor(id) {
       }
       pairs = links.filter((l) => group.has(l.a) && group.has(l.b)).map((l) => [l.a, l.b, "manual"]);
     } else if (key === "ref") {
-      pairs = REF_POSTS.filter((x) => x.post_id === id).map((x) => ["ref:" + x.ref_id, id, "ref"]);
+      // この掲示物についている URL ごとに、その URL とつながっている掲示物をすべて出す（URL の札から各掲示物へ線を引く）
+      // 書き方が少し違うだけの同じ URL（末尾の / や http と https の違いなど）も同じ札として扱い、札は1枚にまとめる
+      const key = (refId) => {
+        const r = REFS.find((x) => String(x.id) === String(refId));
+        return r ? r.url.trim().replace(/^https?:\/\/(www\.)?/i, "").replace(/#.*$/, "").replace(/\/+$/, "").toLowerCase() : String(refId);
+      };
+      const shown = document.querySelectorAll("#board .ref");
+      const rep = {};   // URL ごとの、表示に使う札
+      shown.forEach((el) => { const k = key(el.dataset.ref); if (!(k in rep)) rep[k] = el.dataset.ref; });
+      const myKeys = new Set(REF_POSTS.filter((x) => x.post_id === id).map((x) => key(x.ref_id)));
+      const seen = new Set();
+      REF_POSTS.forEach((x) => {
+        const k = key(x.ref_id);
+        if (!myKeys.has(k) || !center[x.post_id] || !(k in rep)) return;
+        const pair = "ref:" + rep[k] + "|" + x.post_id;
+        if (seen.has(pair)) return;
+        seen.add(pair);
+        pairs.push(["ref:" + rep[k], x.post_id, "ref"]);
+      });
     } else {
       const norm = (v) => (key === "title" && v ? v.replace(/\s+/g, "") : v);   // 見出しは空白の違いを無視
       const v = norm(me[key]);

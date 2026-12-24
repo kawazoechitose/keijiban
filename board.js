@@ -71,11 +71,10 @@ function buildBoard() {
     board.appendChild(box);
     drawFaded(canvas, post, BOARD_IMAGE_MAX).catch((e) => console.error(e.message));
     placed.push({ canvas, post });
-    box.addEventListener("click", () => openViewer(post));
+    box.addEventListener("click", (e) => { e.stopPropagation(); onPostClick(post); });
   });
-  LAST_LIST = list;
   placeRefs(list);
-  drawLinks(list);
+  prepareLinks(list);
 }
 
 // 関連する情報（URL）を、つながっている掲示物のすぐ近くに文字として置く。押すとそのサイトが別のタブで開く
@@ -93,106 +92,133 @@ function placeRefs(list) {
     a.style.left = (pos.pos_left ?? 0.05) * 100 + "%";
     a.style.top = (pos.pos_top ?? 0.05) * 100 + "%";
     a.dataset.ref = r.id;
+    a.classList.add("off");   // 最初は隠しておき、つながりを見るときだけ出す
     $("board").appendChild(a);
   });
 }
 
 
-/* ---------- 関連付けの線 ----------
-   ・URL の札とその掲示物：いつも表示
-   ・それ以外の関連付け：「同じ掲示板」「同じ撮影時期」「関連するポスター（自分でつないだもの）」
-     「同じ撮影場所」「同じ見出し」のうち、開くたびにランダムに1種類を選び、
-     さらにその中の1つのまとまり（1つの掲示板、1つの撮影時期など）だけを線でつなぐ
-   ・線の形は種類ごとに決まっている（common.js の LINE_KIND）
-     （同じ仲間が3枚以上あるときは、近いもの同士を順に結んで1本の木の形にする） */
-const AUTO_KEYS = ["photo_group", "shot", "manual", "place", "title"];
+/* ---------- つながりを見る ----------
+   開いたときは線も URL の札も出さず、掲示物の積み重なりだけを見せる。
+   ・掲示物を1回クリック：その掲示物とつながっている掲示物・線・札だけを残し、ほかを隠す
+   ・同じ掲示物をもう一度クリック：別の要素（同じ掲示板・同じ撮影時期・関連するポスター・同じ撮影場所・同じ見出し・URL）に切り替える
+     要素を一巡したら、全部見える状態に戻る
+   ・掲示物のない青い部分をクリック：全部見える状態に戻る
+   ・掲示物をダブルクリック：拡大表示（詳細）を開く
+   線の形は要素ごとに決まっている（common.js の LINE_KIND）。
+   同じ仲間が3枚以上あるときは、近いもの同士を順に結んで1本の木の形にする */
+const LINK_KEYS = ["photo_group", "shot", "manual", "place", "title", "ref"];
+const DOUBLE_CLICK_MS = 280;   // この時間内に2回押すとダブルクリック（詳細）とみなす
 
-function drawLinks(list) {
-  // 掲示物の中心（掲示面に対する割合）
-  const center = {}, rects = {};
-  list.forEach((p) => {
+let LINK = null;    // 線を引くための情報：{ list, center, rects, zOf }
+let FOCUS = null;   // 今見ているつながり：{ id, kinds: [{ key, pairs }], i }
+
+// 掲示物の中心・範囲・重なりの高さを計算しておく
+function prepareLinks(list) {
+  const center = {}, rects = {}, z = {};
+  list.forEach((p, i) => {
     const hFrac = p.pos_width * (p.height_mm / p.width_mm) / BOARD_RATIO;
     center[p.id] = [p.pos_left + p.pos_width / 2, p.pos_top + hFrac / 2];
     rects[p.id] = [p.pos_left, p.pos_top, p.pos_width, hFrac];
+    z[p.id] = (i + 1) * 2;   // 古い順に 2, 4, 6…
   });
-  const pairs = [];
+  LINK = { list, center, rects, zOf: (id) => (id in z ? z[id] : 1e6) };
+  FOCUS = null;
+}
 
-  // URL の文字の中心（置いた後の実際の大きさから計算する）
+// ある掲示物について、要素ごとのつながり（線の組）を集める。仲間がいない要素は入れない
+function kindsFor(id) {
+  const { list, center } = LINK;
+  const me = list.find((p) => p.id === id);
+  const kinds = [];
+  LINK_KEYS.forEach((key) => {
+    let pairs = [];
+    if (key === "manual") {
+      // 自分でつないだ組は、線でつながっているまとまりごと（A–B と B–C は1つのまとまり）
+      const links = LINKS.filter((l) => center[l.a] && center[l.b]);
+      const group = new Set([id]);
+      let grown = true;
+      while (grown) {
+        grown = false;
+        links.forEach((l) => {
+          if (group.has(l.a) !== group.has(l.b)) { group.add(l.a); group.add(l.b); grown = true; }
+        });
+      }
+      pairs = links.filter((l) => group.has(l.a) && group.has(l.b)).map((l) => [l.a, l.b, "manual"]);
+    } else if (key === "ref") {
+      pairs = REF_POSTS.filter((x) => x.post_id === id).map((x) => ["ref:" + x.ref_id, id, "ref"]);
+    } else {
+      const norm = (v) => (key === "title" && v ? v.replace(/\s+/g, "") : v);   // 見出しは空白の違いを無視
+      const v = norm(me[key]);
+      if (v) {
+        const ids = list.filter((p) => norm(p[key]) === v).map((p) => p.id);
+        if (ids.length >= 2) pairs = nearestTree(ids, center).map(([a, b]) => [a, b, key]);
+      }
+    }
+    if (pairs.length) kinds.push({ key, pairs });
+  });
+  // 最初に出す要素は毎回ランダムにし、そこから順に切り替える
+  const start = Math.floor(Math.random() * Math.max(1, kinds.length));
+  return kinds.slice(start).concat(kinds.slice(0, start));
+}
+
+// クリックとダブルクリックを見分ける
+let clickTimer = null, clickId = null;
+function onPostClick(post) {
+  if (clickTimer && clickId === post.id) {      // 2回目：ダブルクリック → 詳細
+    clearTimeout(clickTimer); clickTimer = null;
+    openViewer(post);
+    return;
+  }
+  clearTimeout(clickTimer);
+  clickId = post.id;
+  clickTimer = setTimeout(() => { clickTimer = null; focusStep(post.id); }, DOUBLE_CLICK_MS);
+}
+
+// 1回クリック：つながりを見る／別の要素に切り替える／一巡したら戻る
+function focusStep(id) {
+  if (FOCUS && FOCUS.id === id) {
+    FOCUS.i++;
+    if (FOCUS.i >= FOCUS.kinds.length) { clearFocus(); return; }
+  } else {
+    FOCUS = { id, kinds: kindsFor(id), i: 0 };
+  }
+  showFocus();
+}
+
+function showFocus() {
   const board = $("board");
-  board.querySelectorAll(".ref").forEach((el) => {
+  board.querySelectorAll(".links").forEach((e) => e.remove());
+  const kind = FOCUS.kinds[FOCUS.i];
+  const pairs = kind ? kind.pairs : [];
+  const keep = new Set([FOCUS.id]);
+  pairs.forEach(([a, b]) => { keep.add(a); keep.add(b); });
+  board.classList.add("focusing");
+  board.querySelectorAll(".post").forEach((box) => box.classList.toggle("away", !keep.has(box.dataset.id)));
+  board.querySelectorAll(".ref").forEach((el) => el.classList.toggle("off", !keep.has("ref:" + el.dataset.ref)));
+  // URL の札の中心は、表示した後の実際の大きさから計算する
+  const center = { ...LINK.center };
+  board.querySelectorAll(".ref:not(.off)").forEach((el) => {
     center["ref:" + el.dataset.ref] = [
       (el.offsetLeft + el.offsetWidth / 2) / board.clientWidth,
       (el.offsetTop + el.offsetHeight / 2) / board.clientHeight,
     ];
   });
-  REF_POSTS.forEach((x) => { if (center["ref:" + x.ref_id] && center[x.post_id]) pairs.push(["ref:" + x.ref_id, x.post_id, "ref"]); });
-
-  // 関連付け：線が引ける種類（仲間が2枚以上いるもの）を数える
-  const groupsOf = (key) => {
-    const g = {};
-    list.forEach((p) => {
-      let v = p[key];
-      if (key === "title" && v) v = v.replace(/\s+/g, "");   // 見出しは空白の違いを無視して比べる
-      if (v) (g[v] = g[v] || []).push(p.id);
-    });
-    return Object.values(g).filter((ids) => ids.length >= 2);
-  };
-  // 自分でつないだ組は、線でつながっているまとまりごとに分ける（A–B と B–C は1つのまとまり）
-  const manualGroups = () => {
-    const links = LINKS.filter((l) => center[l.a] && center[l.b]);
-    const parent = {};
-    const find = (x) => (parent[x] === undefined || parent[x] === x ? (parent[x] = x) : (parent[x] = find(parent[x])));
-    links.forEach((l) => { parent[find(l.a)] = find(l.b); });
-    const g = {};
-    links.forEach((l) => { const r = find(l.a); (g[r] = g[r] || []).push([l.a, l.b, "manual"]); });
-    return Object.values(g);
-  };
-  // 種類ごとの「まとまり」の一覧。1つのまとまり = 1つの掲示板・1つの撮影時期・1つの見出し など
-  const groupsFor = (key) => key === "manual" ? manualGroups()
-    : groupsOf(key).map((ids) => nearestTree(ids, center).map(([a, b]) => [a, b, key]));
-  // 開くたびに、種類を1つ選び、さらにその中のまとまりを1つだけ選んで線を引く
-  const groupPairs = [];
-  const candidates = AUTO_KEYS.filter((k) => groupsFor(k).length);
-  if (candidates.length) {
-    const key = candidates[Math.floor(Math.random() * candidates.length)];
-    const groups = groupsFor(key);
-    groupPairs.push(...groups[Math.floor(Math.random() * groups.length)]);
-  }
-
-  // 掲示物の高さ（古い順に 2, 4, 6…）。URL の札は一番上にあるので、相手の掲示物の高さで決まる
-  const z = {};
-  list.forEach((p, i) => { z[p.id] = (i + 1) * 2; });
-  const zOf = (id) => (id in z ? z[id] : 1e6);
-  if (pairs.length) drawLineLayers(board, pairs, center, zOf, rects);
-  // 選んだまとまりの線（強調の実験で前面に出すため、どの線かを覚えておく）
-  const before = board.querySelectorAll(".links").length;
-  if (groupPairs.length) drawLineLayers(board, groupPairs, center, zOf, rects);
-  [...board.querySelectorAll(".links")].slice(before).forEach((svg) => svg.classList.add("group-line"));
-  LINKED_IDS = new Set(groupPairs.flatMap(([a, b]) => [a, b]));
-  applyHighlight();
+  const drawable = pairs.filter(([a, b]) => center[a] && center[b]);
+  if (drawable.length) drawLineLayers(board, drawable, center, LINK.zOf, LINK.rects);
 }
 
-/* ---------- つながっている掲示物の強調（実験。管理者の画面でだけ切り替えられる） ----------
-   none：強調しない　outline：つながっている掲示物に白い輪郭　front：つながっている掲示物と線を一番前に出す
-   dim：つながっていない掲示物を薄くする */
-let LINKED_IDS = new Set();
-let LAST_LIST = [];                 // 位置を決めた後の掲示物の一覧（線を引き直すときに使う）
-const currentList = () => LAST_LIST;
-let HIGHLIGHT = "none";
-function applyHighlight() {
+function clearFocus() {
+  FOCUS = null;
   const board = $("board");
-  board.dataset.hl = HIGHLIGHT;
-  board.querySelectorAll(".post").forEach((box) => {
-    const on = LINKED_IDS.has(box.dataset.id);
-    box.classList.toggle("linked", on);
-    if (!box.dataset.z) box.dataset.z = box.style.zIndex;          // 元の高さを覚えておく
-    box.style.zIndex = HIGHLIGHT === "front" && on ? 90000 + Number(box.dataset.z) : box.dataset.z;
-  });
-  board.querySelectorAll(".group-line").forEach((svg) => {
-    if (!svg.dataset.z) svg.dataset.z = svg.style.zIndex;
-    svg.style.zIndex = HIGHLIGHT === "front" ? 90000 + Number(svg.dataset.z) : svg.dataset.z;
-  });
+  board.classList.remove("focusing");
+  board.querySelectorAll(".links").forEach((e) => e.remove());
+  board.querySelectorAll(".post.away").forEach((box) => box.classList.remove("away"));
+  board.querySelectorAll(".ref").forEach((el) => el.classList.add("off"));
 }
+
+// 掲示物のない青い部分をクリックしたら、全部見える状態に戻る
+$("board").addEventListener("click", (e) => { if (e.target === $("board") && FOCUS) clearFocus(); });
 
 // 近いもの同士を順に結んで、全員がつながる最短の組み合わせを作る
 function nearestTree(ids, center) {
@@ -352,22 +378,3 @@ if (document.fonts) document.fonts.ready.then(() => drawTitle($("title")));
 setupAdmin();
 loadPosts();
 showAdminLink();
-
-// 実験用の切り替え（管理者のスライダーの帯の中）
-$("hl").addEventListener("change", () => {
-  HIGHLIGHT = $("hl").value;
-  ["dim-label", "dim", "dim-out"].forEach((id) => { $(id).hidden = HIGHLIGHT !== "dim"; });   // 「ほかを薄く」のときだけ薄さを出す
-  applyHighlight();
-});
-// 薄さ：0% = 薄くしない、100% = 見えなくなる
-function applyDim() {
-  const v = Number($("dim").value);
-  $("dim-out").textContent = v + "%";
-  $("board").style.setProperty("--dim-opacity", String(1 - v / 100));
-}
-$("dim").addEventListener("input", applyDim);
-applyDim();
-$("relink").addEventListener("click", () => {
-  $("board").querySelectorAll(".links").forEach((e) => e.remove());
-  drawLinks(currentList());
-});

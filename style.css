@@ -223,8 +223,8 @@ body {
 /* 画面下の帯に、ページの最後が隠れないようにする */
 body.admin-page { padding-bottom: 96px; }
 
-/* つながっている掲示物の強調（実験） */
-#board[data-hl="outline"] .post.linked { outline: 2px solid var(--white); outline-offset: 0; }
-/* --dim-opacity：つながっていない掲示物の濃さ（board.js の「薄さ」のスライダーで変わる） */
-#board[data-hl="dim"] .post:not(.linked) { opacity: var(--dim-opacity, 0.25); }
-#board[data-hl="dim"] .links:not(.group-line) { opacity: var(--dim-opacity, 0.25); }
+/* つながりを見る（board.js）：つながっていない掲示物と、使っていない URL の札を隠す */
+#board .post.away { visibility: hidden; }
+#board .ref.off { visibility: hidden; pointer-events: none; }
+/* スマホで2回タップしたときに画面が拡大されないようにする */
+#board .post { touch-action: manipulation; }
